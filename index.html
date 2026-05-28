@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>113 臺灣遊蕩犬數據藝術 - 陳揚</title>
+    <!-- 核心庫：GSAP, Leaflet (Dark), Google Fonts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #0a0e14;
+            --accent: #00f2ff;
+            --danger: #ff2e63;
+            --warning: #f39c12;
+            --glass: rgba(255, 255, 255, 0.05);
+        }
+        body { background: var(--bg); color: #fff; font-family: 'Noto Sans TC', sans-serif; margin: 0; overflow-x: hidden; }
+        
+        /* 粒子背景背景 */
+        #particles { position: fixed; width: 100%; height: 100%; z-index: -1; }
+
+        .hero { height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; background: radial-gradient(circle at center, #1a2a3a 0%, #0a0e14 100%); }
+        .hero h1 { font-size: 5rem; font-weight: 900; letter-spacing: 10px; margin: 0; background: linear-gradient(to right, #00f2ff, #0066ff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .hero p { font-size: 1.2rem; opacity: 0.7; letter-spacing: 3px; }
+
+        .content-section { max-width: 1100px; margin: 0 auto; padding: 100px 20px; }
+        
+        /* 玻璃擬態卡片 */
+        .glass-card { background: var(--glass); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.1); border-radius: 30px; padding: 40px; margin-bottom: 50px; }
+
+        #map { height: 650px; border-radius: 20px; box-shadow: 0 0 50px rgba(0, 242, 255, 0.1); filter: grayscale(1) invert(0.9) brightness(0.8); }
+
+        .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; text-align: center; }
+        .stat-item h3 { font-size: 3rem; color: var(--accent); margin: 0; }
+        .stat-item p { font-size: 0.9rem; opacity: 0.6; }
+
+        /* 動態橫條圖 */
+        .bar-chart-wrap { margin-top: 50px; }
+        .bar-item { margin-bottom: 15px; position: relative; }
+        .bar-label { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 5px; opacity: 0.8; }
+        .bar-bg { background: rgba(255,255,255,0.05); height: 8px; border-radius: 4px; overflow: hidden; }
+        .bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #0066ff); box-shadow: 0 0 15px var(--accent); }
+
+        .intro-text { font-size: 1.1rem; line-height: 2; font-weight: 300; color: #d1d8e0; border-right: 2px solid var(--accent); padding-right: 20px; }
+
+        footer { text-align: center; padding: 50px; font-size: 0.8rem; opacity: 0.4; }
+    </style>
+</head>
+<body>
+
+<canvas id="particles"></canvas>
+
+<div class="hero">
+    <h1 id="hero-title">臺灣遊蕩犬分析</h1>
+    <p>作者：陳揚</p>
+    <div style="margin-top: 30px; font-size: 0.8rem; color: var(--accent);">SCROLL TO EXPLORE</div>
+</div>
+
+<div class="content-section">
+    <div class="glass-card">
+        <div class="intro-text">
+            本網頁旨在透過數據視覺化，呈現 113 年臺灣各縣市遊蕩犬的分佈現況 [2]。我們將「尊重生命、保護動物」的理念轉化為動態藝術 [3]，透過掌握遊蕩犬的數量與密度，協助大眾理解公共安全與動物福利的平衡點 [2]。所有數據源自農業部 113 年調查 [4][1]。
+        </div>
+    </div>
+
+    <div class="stat-grid glass-card">
+        <div class="stat-item">
+            <h3 id="count-total">0</h3>
+            <p>全國估計總數 (113年) [1]</p>
+        </div>
+        <div class="stat-item">
+            <h3 id="count-max">0</h3>
+            <p>臺南市 (全國最高) [1]</p>
+        </div>
+        <div class="stat-item">
+            <h3 id="count-density">0</h3>
+            <p>臺東縣 (每百人密度最高) [1]</p>
+        </div>
+    </div>
+
+    <h2 style="letter-spacing: 5px; color: var(--accent);">數據脈動地圖</h2>
+    <div id="map" class="glass-card"></div>
+
+    <div class="bar-chart-wrap glass-card">
+        <h2 style="margin-top: 0;">密度排行 (每百人遊蕩犬數)</h2>
+        <div id="bar-list"></div>
+    </div>
+</div>
+
+<footer>
+    數據來源：農業部動物保護資訊網、內政部人口統計 [1][3] | © 2026 Designed by 陳揚
+</footer>
+
+<script>
+    // 數據載入自來源 [1]
+    const dogData = [
+        {name: "新北市", count: 9982, per100: 0.25, lat: 24.91, lng: 121.55},
+        {name: "臺北市", count: 1908, per100: 0.08, lat: 25.03, lng: 121.56},
+        {name: "臺中市", count: 8542, per100: 0.30, lat: 24.23, lng: 120.94},
+        {name: "臺南市", count: 19990, per100: 1.07, lat: 23.14, lng: 120.25},
+        {name: "高雄市", count: 10200, per100: 0.37, lat: 22.85, lng: 120.56},
+        {name: "桃園市", count: 7893, per100: 0.34, lat: 24.93, lng: 121.21},
+        {name: "苗栗縣", count: 7403, per100: 1.38, lat: 24.52, lng: 120.94},
+        {name: "南投縣", count: 9644, per100: 2.02, lat: 23.83, lng: 120.98},
+        {name: "嘉義縣", count: 16944, per100: 3.50, lat: 23.45, lng: 120.57},
+        {name: "屏東縣", count: 10024, per100: 1.26, lat: 22.45, lng: 120.64},
+        {name: "臺東縣", count: 8551, per100: 4.04, lat: 22.98, lng: 120.98},
+        {name: "花蓮縣", count: 6983, per100: 2.20, lat: 23.75, lng: 121.35}
+    ];
+
+    // 初始化地圖 (黑夜模式)
+    const map = L.map('map', {zoomControl: false}).setView([23.6, 121.0], 7);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+    dogData.forEach(d => {
+        const radius = Math.sqrt(d.count) * 250;
+        const color = d.count > 10000 ? '#ff2e63' : (d.count > 5000 ? '#f39c12' : '#00f2ff');
+        const circle = L.circle([d.lat, d.lng], {
+            color: color, fillColor: color, fillOpacity: 0.4, radius: radius
+        }).addTo(map);
+        
+        // 呼吸動畫效果
+        gsap.to(circle, { radius: radius * 1.1, duration: 2, repeat: -1, yoyo: true, ease: "sine.inOut" });
+        circle.bindPopup(`<b>${d.name}</b><br>估計數：${d.count.toLocaleString()}`);
+    });
+
+    // 繪製橫條圖
+    const barList = document.getElementById('bar-list');
+    [...dogData].sort((a,b) => b.per100 - a.per100).forEach(d => {
+        const item = document.createElement('div');
+        item.className = 'bar-item';
+        item.innerHTML = `
+            <div class="bar-label"><span>${d.name}</span><span>${d.per100} 隻/百人</span></div>
+            <div class="bar-bg"><div class="bar-fill" data-w="${(d.per100/4.04)*100}%"></div></div>
+        `;
+        barList.appendChild(item);
+    });
+
+    // 頂級動畫流程
+    gsap.registerPlugin(ScrollTrigger);
+    
+    window.onload = () => {
+        // 標題進場
+        gsap.from("#hero-title", { y: 100, opacity: 0, duration: 1.5, ease: "power4.out" });
+        
+        // 數字跳動 [1]
+        const counters = [
+            {id: "#count-total", end: 141584},
+            {id: "#count-max", end: 19990},
+            {id: "#count-density", end: 4.04}
+        ];
+        counters.forEach(c => {
+            gsap.to(c.id, {
+                innerText: c.end, duration: 3, scrollTrigger: c.id,
+                snap: {innerText: (c.end % 1 === 0 ? 1 : 0.01)},
+                onUpdate: function() { 
+                    this.targets().innerText = parseFloat(this.targets().innerText).toLocaleString() + (c.id==="#count-density"?"":""); 
+                }
+            });
+        });
+
+        // 橫條圖滾動生長
+        gsap.to(".bar-fill", {
+            width: function(i, target) { return target.getAttribute('data-w'); },
+            duration: 2, stagger: 0.1, ease: "power4.inOut",
+            scrollTrigger: ".bar-chart-wrap"
+        });
+    };
+
+    // 粒子背景邏輯
+    const canvas = document.getElementById('particles');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const pArray = [];
+    for(let i=0; i<100; i++) pArray.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*2});
+    function animate() {
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle = "rgba(0, 242, 255, 0.3)";
+        pArray.forEach(p => {
+            p.y -= p.s; if(p.y < 0) p.y = canvas.height;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI*2); ctx.fill();
+        });
+        requestAnimationFrame(animate);
+    }
+    animate();
+</script>
+
+</body>
+</html>
